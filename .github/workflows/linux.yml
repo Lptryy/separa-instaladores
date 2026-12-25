@@ -1,0 +1,29 @@
+# Só para teste: recebe o pacote de Ubuntu, instala num Ubuntu de verdade, abre e deixa um rascunho à parte, marcado como pré-lançamento.
+# Não mexe na versão do Windows nem na atualização automática.
+name: Rascunho Linux
+on:
+  push:
+    branches: [envio-linux]
+permissions:
+  contents: write
+jobs:
+  ubuntu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Junta e confere
+        run: cat partes/*.deb.* > Soma-0.14.1-Ubuntu.deb && sha256sum -c SHA256
+      - name: Instala e abre
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq ./Soma-0.14.1-Ubuntu.deb xvfb imagemagick xdotool > /dev/null
+          dpkg -s separa | grep -E '^(Status|Version)'
+          xvfb-run -s '-screen 0 1280x820x24' bash -c 'separa > saida.txt 2>&1 & for i in $(seq 1 40); do xdotool search --name "^Soma · " && break; sleep 1; done; sleep 4; import -window root tela.png; xdotool search --name "^Soma · " getwindowname && pgrep -x separa > /dev/null'
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: tela-linux, path: tela.png, retention-days: 7, if-no-files-found: ignore }
+      - name: Deixa o rascunho e tira os da 0.14.0, que este substitui
+        run: |
+          gh release list --limit 50 --json tagName,isDraft --jq '.[] | select(.isDraft and (.tagName=="teste-linux-0.14.1" or .tagName=="teste-linux-0.14.0" or .tagName=="v0.14.0")) | .tagName' | while read t; do gh release delete "$t" --yes; done
+          gh release create teste-linux-0.14.1 --draft --prerelease --target main --title "TESTE no Linux 0.14.1 (não publicar)" --notes "Só para o dono testar no Ubuntu, Mint ou Debian. Não publicar." Soma-0.14.1-Ubuntu.deb
