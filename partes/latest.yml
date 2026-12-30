@@ -1,0 +1,9 @@
+version: 0.18.0
+files:
+  - url: Instalar-Soma-0.18.0.exe
+    sha512: dpRaqUgYydq3W8/bbzNcccm39c2gnWXvT2iABxMwC+L9R5EQ/uLdq7Dp27xkM3LEaKnJR9sdsHFS/vRlHXLINQ==
+    size: 113482654
+path: Instalar-Soma-0.18.0.exe
+sha512: dpRaqUgYydq3W8/bbzNcccm39c2gnWXvT2iABxMwC+L9R5EQ/uLdq7Dp27xkM3LEaKnJR9sdsHFS/vRlHXLINQ==
+releaseDate: '2026-12-30T13:43:44.222Z'
+assinatura: EUYK0bVSSiZDF1hlEvqrdtAajaM6JWIVXmk0eXCbcPXv6jkEJrxdtcmUi4jkrC376BP1bP49LrmcmGZIXgfDCQ==

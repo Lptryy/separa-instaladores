@@ -1,0 +1,49 @@
+# Recebe um instalador já assinado (branch envio, em partes), confere, instala num Windows de verdade por cima da versão publicada e deixa um RASCUNHO.
+# Ninguém recebe nada até o dono abrir o rascunho e clicar em "Publish release".
+name: Rascunho
+on:
+  push:
+    branches: [envio]
+permissions:
+  contents: write
+concurrency: { group: rascunho, cancel-in-progress: true }
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults: { run: { shell: pwsh } }
+    env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Junta e confere a assinatura
+        run: |
+          New-Item -ItemType Directory pronto | Out-Null
+          $nome = (Get-ChildItem partes/*.exe.00).Name -replace '\.00$', ''; $s = [IO.File]::Create("$pwd\pronto\$nome"); foreach ($p in Get-ChildItem "partes/$nome.0*" | Sort-Object Name) { $b = [IO.File]::ReadAllBytes($p.FullName); $s.Write($b, 0, $b.Length) }; $s.Close()
+          Copy-Item partes/latest.yml, "partes/$nome.blockmap" pronto/
+          $v = node conferir.js pronto; if ($LASTEXITCODE) { throw 'O instalador não passou na conferência.' }; "VERSAO=$v" >> $env:GITHUB_ENV; "Assinatura e conteúdo certos: $v"
+      - name: A versão precisa ser maior que a publicada
+        run: |
+          $l = gh release list --limit 100 --json tagName,isDraft | ConvertFrom-Json; if ($LASTEXITCODE) { throw 'Não consegui ler as versões.' }
+          foreach ($r in $l | Where-Object { -not $_.isDraft }) { if ([version]$r.tagName.TrimStart('v') -ge [version]$env:VERSAO) { throw "A $($r.tagName) já publicada é igual ou maior." } }
+      - name: Instala por cima da publicada e abre
+        run: |
+          $dir = "$env:LOCALAPPDATA\Programs\separa"; $exe = "$dir\Soma.exe"; $j = "$env:APPDATA\Separa\dados\separa.json"
+          function Versao { (Get-Item $exe).VersionInfo.ProductVersion }
+          function Instala($f) { $p = Start-Process (Get-Item $f).FullName -ArgumentList '/S' -PassThru; if (-not $p.WaitForExit(180000)) { throw "Não terminou: $f" } }
+          function Titulo { $fim = (Get-Date).AddSeconds(60); while (-not ($w = Get-Process Soma -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -like 'Soma · *' | Select-Object -First 1) -and (Get-Date) -lt $fim) { Start-Sleep 1 }; if (-not $w) { throw 'A tela do aplicativo não apareceu.' }; $w.MainWindowTitle }
+          gh release download --pattern '*.exe' --dir atual; if ($LASTEXITCODE) { throw 'Não consegui baixar a versão publicada.' }
+          Instala atual/*.exe; if (-not (Get-Process Soma -ErrorAction SilentlyContinue)) { Start-Process $exe }; Titulo | Out-Null; Start-Sleep 5; Get-Process Soma | Stop-Process -Force; Start-Sleep 3; "Estava na $(Versao)"
+          $d = Get-Content $j -Raw | ConvertFrom-Json -AsHashtable; $d.ajustes = @{ ramo = 'geral'; empresa = 'Loja' }; [IO.File]::WriteAllText($j, ($d | ConvertTo-Json -Depth 9 -Compress))
+          Instala "pronto/Instalar-Soma-$env:VERSAO.exe"; if ((Versao) -notlike "$env:VERSAO*") { throw "Ficou na $(Versao)" }
+          if (-not (Get-Process Soma -ErrorAction SilentlyContinue)) { Start-Process $exe }; $t = Titulo; if ($t -ne 'Soma · Loja') { throw "Os dados não continuaram: $t" }
+          Start-Sleep 15; if (-not (Get-Process Soma -ErrorAction SilentlyContinue)) { throw 'O aplicativo fechou sozinho.' }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$pwd\tela.png")
+          "Passou para a $(Versao), com os dados no lugar."; Get-Process Soma | Stop-Process -Force
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: tela, path: tela.png, retention-days: 7, if-no-files-found: ignore }
+      - name: Deixa o rascunho pronto
+        run: |
+          foreach ($r in gh release list --limit 100 --json tagName,isDraft | ConvertFrom-Json | Where-Object { $_.isDraft -and $_.tagName -eq "v$env:VERSAO" }) { gh release delete $r.tagName --yes }
+          gh release create "v$env:VERSAO" --draft --target main --title "Soma $env:VERSAO" --notes "Instalador do Soma para Windows. Quem já usa recebe sozinho." "pronto/Instalar-Soma-$env:VERSAO.exe" "pronto/Instalar-Soma-$env:VERSAO.exe.blockmap" pronto/latest.yml; if ($LASTEXITCODE) { throw 'Não consegui criar o rascunho.' }
+          "Rascunho da $env:VERSAO pronto."
